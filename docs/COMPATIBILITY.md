@@ -12,7 +12,7 @@ research contract:
 | Flash | cardinal 10, diagonal 8, farthest passable landing, path collection |
 | Score | 1.5 per completed step + 100 per treasure |
 | Buff | +1 movement speed for 50 steps, configurable respawn |
-| Monsters | up to two, delayed second spawn, configurable speed-up |
+| Monsters | up to two, delayed second spawn, configurable speed-up, cardinal shortest-path pursuit by default |
 | Terminal | Chebyshev hero/monster distance ≤1 |
 | Truncation | configured maximum step reached |
 
@@ -26,6 +26,7 @@ Not implemented as compatibility promises:
   memory, ZMQ message framing, or other private framework behavior;
 - official map and spawn-point identity;
 - hidden update-order, pursuit tie-break, collision, or randomness details;
+- the vendor's internal path-finding algorithm (this project uses BFS);
 - visual assets, character identity, evaluation services, or platform scoring.
 
 Those omissions are deliberate. Experiments should record the replay rule

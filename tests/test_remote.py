@@ -41,6 +41,10 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual(2, len(replay["frames"]))
         self.assertEqual(1.5, replay["frames"][1]["score_delta"])
         self.assertEqual(8, replay["metadata"]["rules"]["flash_diagonal_distance"])
+        self.assertEqual(
+            "observed-cardinal-v1",
+            replay["metadata"]["rules"]["monster_pursuit"],
+        )
 
 
 if __name__ == "__main__":

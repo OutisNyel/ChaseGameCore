@@ -18,7 +18,13 @@ from typing import Any, Iterable
 from .config import EnvConfig
 from .entities import Hero, Monster, Organ
 from .maps import GridMap, MapCatalog, Position, nearest_passable
-from .pathfinding import DIRECTIONS, can_step, distance_field, next_step_from_field
+from .pathfinding import (
+    CARDINAL_DIRECTIONS,
+    DIRECTIONS,
+    can_step,
+    distance_field,
+    next_step_from_field,
+)
 
 
 class EpisodeDoneError(RuntimeError):
@@ -479,10 +485,16 @@ class ChaseGameCore:
     def _move_monsters(self) -> None:
         assert self.hero is not None
         assert self.grid is not None
+        monster_directions = (
+            CARDINAL_DIRECTIONS
+            if self.config.monster_pursuit == "observed-cardinal-v1"
+            else DIRECTIONS
+        )
         distance = distance_field(
             self.grid,
             self.hero.position,
             stop_at=(monster.position for monster in self.monsters),
+            directions=monster_directions,
         )
         speed = self._monster_speed()
         for monster in self.monsters:
@@ -492,6 +504,10 @@ class ChaseGameCore:
                     monster.position,
                     self.hero.position,
                     distance,
+                    directions=monster_directions,
+                    prefer_goal_proximity=(
+                        self.config.monster_pursuit == "observed-cardinal-v1"
+                    ),
                 )
                 if self._positions_touch(monster.position, self.hero.position):
                     return

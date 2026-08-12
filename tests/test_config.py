@@ -35,6 +35,15 @@ class EnvConfigTests(unittest.TestCase):
         with self.assertRaises(ConfigError):
             EnvConfig.from_user_config({"env_conf": {"max_step": 1.5}})
 
+    def test_parses_and_validates_monster_pursuit_profile(self) -> None:
+        config = EnvConfig.from_user_config(
+            {"env_conf": {"monster_pursuit": "legacy-diagonal-v1"}}
+        )
+        self.assertEqual("legacy-diagonal-v1", config.monster_pursuit)
+        self.assertEqual("legacy-diagonal-v1", config.as_env_conf()["monster_pursuit"])
+        with self.assertRaises(ConfigError):
+            EnvConfig.from_user_config({"env_conf": {"monster_pursuit": "unknown"}})
+
 
 if __name__ == "__main__":
     unittest.main()

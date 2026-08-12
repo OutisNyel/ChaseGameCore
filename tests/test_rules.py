@@ -3,7 +3,11 @@ from __future__ import annotations
 import unittest
 
 from chase_gamecore import ChaseGameCore, EnvConfig, GridMap, MapCatalog, Scenario
-from chase_gamecore.pathfinding import distance_field
+from chase_gamecore.pathfinding import (
+    CARDINAL_DIRECTIONS,
+    distance_field,
+    next_step_from_field,
+)
 
 
 def open_map() -> GridMap:
@@ -31,6 +35,8 @@ def env_for(
     grid: GridMap | None = None,
     max_step: int = 100,
     buff_cooldown: int = 200,
+    monster_pursuit: str = "observed-cardinal-v1",
+    monster_speedup: int = 500,
 ) -> ChaseGameCore:
     config = EnvConfig(
         maps=(1,),
@@ -39,8 +45,9 @@ def env_for(
         buff_count=0,
         max_step=max_step,
         monster_interval=300,
-        monster_speedup=500,
+        monster_speedup=monster_speedup,
         buff_cooldown=buff_cooldown,
+        monster_pursuit=monster_pursuit,
     )
     catalog = MapCatalog(maps={1: grid or open_map()})
     return ChaseGameCore(config, map_catalog=catalog, scenario=scenario)
@@ -129,6 +136,56 @@ class RuleTests(unittest.TestCase):
             ),
             1,
         )
+
+    def test_observed_monster_profile_uses_one_cardinal_unit_per_speed(self) -> None:
+        env = env_for(
+            Scenario(hero_position=(64, 64), monster_positions=((67, 67),)),
+        )
+        env.reset()
+        env.step(3)  # hero moves northwest; monster still gets one cardinal unit
+        before = (67, 67)
+        after = env.monsters[0].position
+        self.assertEqual(1, abs(after[0] - before[0]) + abs(after[1] - before[1]))
+
+    def test_observed_profile_balances_axes_on_equal_length_open_paths(self) -> None:
+        grid = open_map()
+        goal = (64, 64)
+        field = distance_field(grid, goal, directions=CARDINAL_DIRECTIONS)
+        current = (68, 68)
+        steps = []
+        for _ in range(4):
+            next_position = next_step_from_field(
+                grid,
+                current,
+                goal,
+                field,
+                directions=CARDINAL_DIRECTIONS,
+                prefer_goal_proximity=True,
+            )
+            steps.append((next_position[0] - current[0], next_position[1] - current[1]))
+            current = next_position
+        self.assertEqual([(0, -1), (-1, 0), (0, -1), (-1, 0)], steps)
+
+    def test_observed_profile_speed_two_uses_two_cardinal_units(self) -> None:
+        env = env_for(
+            Scenario(hero_position=(64, 64), monster_positions=((72, 72),)),
+            monster_speedup=1,
+        )
+        env.reset()
+        env.step(3)
+        distance_moved = abs(env.monsters[0].position[0] - 72) + abs(
+            env.monsters[0].position[1] - 72
+        )
+        self.assertEqual(2, distance_moved)
+
+    def test_legacy_monster_profile_keeps_diagonal_research_baseline(self) -> None:
+        env = env_for(
+            Scenario(hero_position=(64, 64), monster_positions=((68, 68),)),
+            monster_pursuit="legacy-diagonal-v1",
+        )
+        env.reset()
+        env.step(3)
+        self.assertEqual((67, 67), env.monsters[0].position)
 
     def test_max_step_truncates_without_monsters(self) -> None:
         env = env_for(

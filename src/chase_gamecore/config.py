@@ -40,6 +40,7 @@ class EnvConfig:
     catch_radius: int = 1
     step_score: float = 1.5
     treasure_score: float = 100.0
+    monster_pursuit: str = "observed-cardinal-v1"
 
     @classmethod
     def from_user_config(
@@ -115,6 +116,9 @@ class EnvConfig:
         if "map_random" in updates:
             if not isinstance(updates["map_random"], bool):
                 raise ConfigError("map_random must be a boolean")
+        if "monster_pursuit" in updates:
+            if not isinstance(updates["monster_pursuit"], str):
+                raise ConfigError("monster_pursuit must be a string")
 
         return replace(current, **updates).validate()
 
@@ -144,6 +148,11 @@ class EnvConfig:
             raise ConfigError("catch_radius cannot be negative")
         if self.step_score < 0 or self.treasure_score < 0:
             raise ConfigError("score coefficients cannot be negative")
+        if self.monster_pursuit not in ("observed-cardinal-v1", "legacy-diagonal-v1"):
+            raise ConfigError(
+                "monster_pursuit must be 'observed-cardinal-v1' or "
+                "'legacy-diagonal-v1'"
+            )
         return self
 
     @staticmethod
@@ -161,6 +170,7 @@ class EnvConfig:
             "talent_cooldown": self.talent_cooldown,
             "monster_interval": self.monster_interval,
             "monster_speedup": self.monster_speedup,
+            "monster_pursuit": self.monster_pursuit,
             "max_step": self.max_step,
         }
 
