@@ -1,0 +1,182 @@
+from __future__ import annotations
+
+import unittest
+
+from chase_gamecore import ChaseGameCore, EnvConfig, GridMap, MapCatalog, Scenario
+from chase_gamecore.pathfinding import distance_field
+
+
+def open_map() -> GridMap:
+    cells = [[1] * 128 for _ in range(128)]
+    return GridMap(1, tuple(tuple(row) for row in cells), source="test:open")
+
+
+def wall_map() -> GridMap:
+    cells = [[1] * 128 for _ in range(128)]
+    cells[64][70] = 0
+    cells[64][69] = 0
+    return GridMap(1, tuple(tuple(row) for row in cells), source="test:wall")
+
+
+def blocked_corner_map() -> GridMap:
+    cells = [[1] * 128 for _ in range(128)]
+    cells[64][65] = 0
+    cells[63][64] = 0
+    return GridMap(1, tuple(tuple(row) for row in cells), source="test:corner")
+
+
+def env_for(
+    scenario: Scenario,
+    *,
+    grid: GridMap | None = None,
+    max_step: int = 100,
+    buff_cooldown: int = 200,
+) -> ChaseGameCore:
+    config = EnvConfig(
+        maps=(1,),
+        seed=3,
+        treasure_count=0,
+        buff_count=0,
+        max_step=max_step,
+        monster_interval=300,
+        monster_speedup=500,
+        buff_cooldown=buff_cooldown,
+    )
+    catalog = MapCatalog(maps={1: grid or open_map()})
+    return ChaseGameCore(config, map_catalog=catalog, scenario=scenario)
+
+
+class RuleTests(unittest.TestCase):
+    def test_distance_field_without_stop_targets_is_complete(self) -> None:
+        distance = distance_field(open_map(), (64, 64), stop_at=iter(()))
+        self.assertEqual(64, distance[0][0])
+
+    def test_cardinal_and_diagonal_flash_distance(self) -> None:
+        cardinal = env_for(Scenario(hero_position=(64, 64), monster_positions=()))
+        cardinal.reset()
+        cardinal.step(8)
+        self.assertEqual((74, 64), cardinal.hero.position)
+
+        diagonal = env_for(Scenario(hero_position=(64, 64), monster_positions=()))
+        diagonal.reset()
+        diagonal.step(9)
+        self.assertEqual((72, 56), diagonal.hero.position)
+
+    def test_flash_chooses_farthest_passable_landing(self) -> None:
+        env = env_for(
+            Scenario(hero_position=(64, 64), monster_positions=()),
+            grid=wall_map(),
+        )
+        env.reset()
+        env.step(8)
+        self.assertEqual((74, 64), env.hero.position)
+
+    def test_flash_collects_objects_along_path(self) -> None:
+        env = env_for(
+            Scenario(
+                hero_position=(64, 64),
+                monster_positions=(),
+                treasure_positions=((68, 64),),
+                buff_positions=((72, 64),),
+            )
+        )
+        env.reset()
+        reward, observation = env.step(8)
+        info = observation["observation"]["env_info"]
+        self.assertEqual(1, info["treasures_collected"])
+        self.assertEqual(1, info["collected_buff"])
+        self.assertEqual(101.5, reward["reward"])
+        self.assertEqual(50, env.hero.buff_remaining)
+
+    def test_move_stops_at_wall_and_diagonal_requires_an_open_edge(self) -> None:
+        env = env_for(
+            Scenario(hero_position=(64, 64), monster_positions=()),
+            grid=blocked_corner_map(),
+        )
+        env.reset()
+        env.step(0)
+        self.assertEqual((64, 64), env.hero.position)
+        env.step(1)
+        self.assertEqual((64, 64), env.hero.position)
+
+    def test_buff_duration_counts_action_steps(self) -> None:
+        env = env_for(
+            Scenario(
+                hero_position=(20, 64),
+                monster_positions=(),
+                buff_positions=((21, 64),),
+            ),
+            max_step=80,
+        )
+        env.reset()
+        env.step(0)
+        self.assertEqual(50, env.hero.buff_remaining)
+        for index in range(50):
+            env.step(4 if index % 2 == 0 else 0)
+        self.assertEqual(0, env.hero.buff_remaining)
+
+    def test_monster_pursuit_and_capture(self) -> None:
+        env = env_for(
+            Scenario(hero_position=(64, 64), monster_positions=((67, 64),)),
+        )
+        env.reset()
+        _, observation = env.step(0)  # move toward it; monster closes to distance one
+        self.assertTrue(observation["terminated"])
+        self.assertLessEqual(
+            max(
+                abs(env.monsters[0].position[0] - env.hero.position[0]),
+                abs(env.monsters[0].position[1] - env.hero.position[1]),
+            ),
+            1,
+        )
+
+    def test_max_step_truncates_without_monsters(self) -> None:
+        env = env_for(
+            Scenario(hero_position=(64, 64), monster_positions=()),
+            max_step=1,
+        )
+        env.reset()
+        _, observation = env.step(0)
+        self.assertFalse(observation["terminated"])
+        self.assertTrue(observation["truncated"])
+
+    def test_second_monster_spawns_at_history_position(self) -> None:
+        config = EnvConfig(
+            maps=(1,),
+            seed=3,
+            treasure_count=0,
+            buff_count=0,
+            max_step=50,
+            monster_interval=11,
+            monster_speedup=500,
+        )
+        env = ChaseGameCore(
+            config,
+            map_catalog=MapCatalog(maps={1: open_map()}),
+            scenario=Scenario(hero_position=(64, 64)),
+        )
+        env.reset()
+        first = env.monsters[0].position
+        dx = (env.hero.position[0] > first[0]) - (env.hero.position[0] < first[0])
+        dz = (env.hero.position[1] > first[1]) - (env.hero.position[1] < first[1])
+        away_action = {
+            (1, 0): 0,
+            (1, -1): 1,
+            (0, -1): 2,
+            (-1, -1): 3,
+            (-1, 0): 4,
+            (-1, 1): 5,
+            (0, 1): 6,
+            (1, 1): 7,
+        }[(dx, dz)]
+        env.step(away_action + 8)
+        expected_spawn = env.hero.position
+        for _ in range(10):
+            _, observation = env.step(away_action)
+            self.assertFalse(observation["terminated"])
+        self.assertEqual(2, len(env.monsters))
+        self.assertEqual(expected_spawn, env.monsters[1].start_position)
+
+
+if __name__ == "__main__":
+    unittest.main()

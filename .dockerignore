@@ -1,0 +1,8 @@
+.git
+.venv
+build
+dist
+replays
+**/__pycache__
+**/*.py[cod]
+*.egg-info
