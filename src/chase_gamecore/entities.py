@@ -23,6 +23,9 @@ class Monster:
     position: Position
     start_position: Position
     spawned_step: int
+    speed: int = 1
+    previous_position: Position | None = None
+    last_move_axis: str | None = None
 
 
 @dataclass(slots=True)

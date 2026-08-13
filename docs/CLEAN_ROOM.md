@@ -16,8 +16,8 @@ The implementation was written from these permitted inputs:
 The distributed project remains independent. The following are deliberately
 excluded from this repository:
 
-- vendor source, decompiled/disassembled implementation material, framework
-  code, model code, assets, maps, logs, secrets,
+- vendor source, copied decompiled/disassembled implementation material,
+  framework code, model code, assets, maps, logs, secrets,
   trademarks, character art, or private IPC implementation;
 - a claim of behavioral or network-protocol identity with the vendor runtime.
 
@@ -31,17 +31,21 @@ behavioral findings may influence this code.
 
 Known research approximations:
 
-- monsters default to deterministic 4-neighbor BFS pursuit. This topology is
-  supported by 363 single-cardinal deltas among 400 adjacent visible entries in
-  an existing 415-record host-side archive. The archive does not establish all
-  episode boundaries or prove that the vendor internally uses BFS. Equal
-  shortest-path candidates use an original Euclidean-proximity tie-break
-  motivated by observed axis alternation;
+- monsters default to an independently written approximation of the
+  four-neighbor A* pursuit confirmed in the user's local 14.0.1 and 15.0.1
+  runtimes. It includes per-turn replanning, anti-backtrack and axis penalties, randomized
+  equal-score selection, monster occupancy, and the greedy failure fallback.
+  Python random streams, heap tie order, weighted cells, and engine collision
+  details are not claimed to be identical;
+- `observed-cardinal-v1` preserves the former deterministic four-neighbor BFS
+  approximation;
 - `legacy-diagonal-v1` preserves the former deterministic 8-neighbor baseline;
 - the second monster uses the hero position from ten steps earlier;
-- spawn selection and tie-breaking are original deterministic choices;
+- procedural-map spawn selection is an original deterministic choice;
 - any undocumented collision, update-order, or line-of-sight behavior may
   differ from another implementation.
 
-This boundary reduces accidental copying risk but is not legal advice. Users
-remain responsible for the terms governing their own inputs and experiments.
+Read-only reverse engineering informed only the behavioral specification in
+`MONSTER_PURSUIT.md`; no vendor material is shipped. This boundary reduces
+accidental copying risk but is not legal advice. Users remain responsible for
+the terms governing their own inputs and experiments.

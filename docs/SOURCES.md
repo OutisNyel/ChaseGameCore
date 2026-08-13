@@ -23,13 +23,24 @@ algorithm-side contract was used to check that the independent environment's
 `common_python`, `kaiwudrl`, and `tools` as closed-source subprojects; none of
 those sources are included or reimplemented here.
 
+## Authorized local interoperability research
+
+The user-provided local Docker images
+`kaiwu-pub.tencentcloudcr.com/project/gorge_chase/edu/gamecore_x86:14.0.1`
+and `:15.0.1` were inspected read-only in August 2026 to answer the narrow
+interoperability question of how monsters pursue the player. The relevant
+gameplay script and Rust map-runtime hashes match across both tags. No image
+layer, source file, map, asset, or binary is copied into this repository.
+
+The resulting behavioral facts are recorded in `MONSTER_PURSUIT.md`. They were
+cross-checked through the gameplay call structure, runtime configuration
+queries, controlled pathfinder probes, and static inspection of the local Rust
+extension. The repository implements those facts independently in Python.
+
 ## Independent choices
 
-All simulator code, generated maps, HTTP framing, replay schema, deterministic
-tie-breaking, fallback behavior, packaging, and tests in this repository are
-newly written for ChaseGameCore. Optional external `.npy` maps are loaded only
-when a user points to them and are never copied into this repository.
-
-No vendor container or binary was inspected beyond identifying its image name
-and tag. It was not executed for behavioral probing, mounted, exported,
-decompiled, disassembled, traced, or used as a source of implementation code.
+All simulator code, generated maps, HTTP framing, replay schema, packaging,
+and tests in this repository are newly written for ChaseGameCore. Optional
+external `.npy` maps are loaded only when a user points to them and are never
+copied into this repository. The pursuit implementation expresses only the
+behavioral findings above and does not translate or reproduce vendor code.

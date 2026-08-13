@@ -5,6 +5,8 @@ import unittest
 from chase_gamecore import ChaseGameCore, EnvConfig, GridMap, MapCatalog, Scenario
 from chase_gamecore.pathfinding import (
     CARDINAL_DIRECTIONS,
+    OFFICIAL_CARDINAL_DIRECTIONS,
+    astar_path,
     distance_field,
     next_step_from_field,
 )
@@ -35,7 +37,7 @@ def env_for(
     grid: GridMap | None = None,
     max_step: int = 100,
     buff_cooldown: int = 200,
-    monster_pursuit: str = "observed-cardinal-v1",
+    monster_pursuit: str = "official-astar-v1",
     monster_speedup: int = 500,
 ) -> ChaseGameCore:
     config = EnvConfig(
@@ -57,6 +59,38 @@ class RuleTests(unittest.TestCase):
     def test_distance_field_without_stop_targets_is_complete(self) -> None:
         distance = distance_field(open_map(), (64, 64), stop_at=iter(()))
         self.assertEqual(64, distance[0][0])
+
+    def test_official_astar_uses_cardinal_shortest_path_around_wall(self) -> None:
+        grid = wall_map()
+        path = astar_path(
+            grid,
+            (68, 64),
+            (71, 64),
+            directions=OFFICIAL_CARDINAL_DIRECTIONS,
+        )
+        self.assertIsNotNone(path)
+        assert path is not None
+        self.assertEqual((68, 64), path[0])
+        self.assertEqual((71, 64), path[-1])
+        self.assertNotIn((69, 64), path)
+        self.assertNotIn((70, 64), path)
+        self.assertTrue(
+            all(
+                abs(right[0] - left[0]) + abs(right[1] - left[1]) == 1
+                for left, right in zip(path, path[1:])
+            )
+        )
+
+    def test_official_astar_honors_search_node_cap(self) -> None:
+        self.assertIsNone(
+            astar_path(
+                open_map(),
+                (1, 1),
+                (126, 126),
+                directions=OFFICIAL_CARDINAL_DIRECTIONS,
+                max_nodes=1,
+            )
+        )
 
     def test_cardinal_and_diagonal_flash_distance(self) -> None:
         cardinal = env_for(Scenario(hero_position=(64, 64), monster_positions=()))
@@ -140,6 +174,7 @@ class RuleTests(unittest.TestCase):
     def test_observed_monster_profile_uses_one_cardinal_unit_per_speed(self) -> None:
         env = env_for(
             Scenario(hero_position=(64, 64), monster_positions=((67, 67),)),
+            monster_pursuit="observed-cardinal-v1",
         )
         env.reset()
         env.step(3)  # hero moves northwest; monster still gets one cardinal unit
@@ -169,6 +204,7 @@ class RuleTests(unittest.TestCase):
     def test_observed_profile_speed_two_uses_two_cardinal_units(self) -> None:
         env = env_for(
             Scenario(hero_position=(64, 64), monster_positions=((72, 72),)),
+            monster_pursuit="observed-cardinal-v1",
             monster_speedup=1,
         )
         env.reset()
@@ -177,6 +213,81 @@ class RuleTests(unittest.TestCase):
             env.monsters[0].position[1] - 72
         )
         self.assertEqual(2, distance_moved)
+        self.assertEqual(2, env.monsters[0].speed)
+
+    def test_official_speed_boost_applies_after_threshold_turn(self) -> None:
+        env = env_for(
+            Scenario(hero_position=(64, 64), monster_positions=((72, 72),)),
+            monster_speedup=1,
+        )
+        env.reset()
+        env.step(3)
+        first_turn_distance = abs(env.monsters[0].position[0] - 72) + abs(
+            env.monsters[0].position[1] - 72
+        )
+        self.assertEqual(1, first_turn_distance)
+        self.assertEqual(2, env.monsters[0].speed)
+        before = env.monsters[0].position
+        env.step(3)
+        second_turn_distance = abs(env.monsters[0].position[0] - before[0]) + abs(
+            env.monsters[0].position[1] - before[1]
+        )
+        self.assertEqual(2, second_turn_distance)
+
+    def test_official_profile_uses_cardinal_astar_and_records_state(self) -> None:
+        env = env_for(
+            Scenario(hero_position=(64, 64), monster_positions=((68, 68),)),
+        )
+        env.reset()
+        before = env.monsters[0].position
+        env.step(3)
+        monster = env.monsters[0]
+        self.assertEqual(
+            1,
+            abs(monster.position[0] - before[0])
+            + abs(monster.position[1] - before[1]),
+        )
+        self.assertEqual(before, monster.previous_position)
+        self.assertIn(monster.last_move_axis, ("x", "z"))
+
+    def test_official_profile_prevents_monster_grid_overlap(self) -> None:
+        env = env_for(
+            Scenario(
+                hero_position=(60, 64),
+                monster_positions=((65, 64), (64, 64)),
+            ),
+            max_step=50,
+        )
+        env.reset()
+        env.step_no = 11
+        env.monster_interval = 11
+        env._spawn_second_monster_if_due()
+        self.assertEqual(2, len(env.monsters))
+        env.step(4)
+        positions = [monster.position for monster in env.monsters]
+        self.assertEqual(len(positions), len(set(positions)))
+
+    def test_second_monster_may_spawn_on_current_hero_cell(self) -> None:
+        config = EnvConfig(
+            maps=(1,),
+            seed=3,
+            treasure_count=0,
+            buff_count=0,
+            max_step=50,
+            monster_interval=11,
+            monster_speedup=500,
+        )
+        env = ChaseGameCore(
+            config,
+            map_catalog=MapCatalog(maps={1: open_map()}),
+            scenario=Scenario(hero_position=(64, 64), monster_positions=((80, 80),)),
+        )
+        env.reset()
+        env._second_monster_enabled = True
+        env.hero_history = [env.hero.position] * 11
+        env.step_no = 11
+        env._spawn_second_monster_if_due()
+        self.assertEqual(env.hero.position, env.monsters[1].position)
 
     def test_legacy_monster_profile_keeps_diagonal_research_baseline(self) -> None:
         env = env_for(
@@ -233,6 +344,7 @@ class RuleTests(unittest.TestCase):
             self.assertFalse(observation["terminated"])
         self.assertEqual(2, len(env.monsters))
         self.assertEqual(expected_spawn, env.monsters[1].start_position)
+        self.assertEqual(env.monsters[1].start_position, env.monsters[1].position)
 
 
 if __name__ == "__main__":

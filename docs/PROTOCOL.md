@@ -30,7 +30,7 @@ Create/reset body:
       "talent_cooldown": 100,
       "monster_interval": 300,
       "monster_speedup": 500,
-      "monster_pursuit": "observed-cardinal-v1",
+      "monster_pursuit": "official-astar-v1",
       "max_step": 1000
     }
   }
@@ -64,8 +64,8 @@ sessions may progress concurrently.
 - `map`: width, height, and a 0/1 cell matrix;
 - `frames`: hero, monster, organ, action, score, terminal state, and events.
 
-The complete rule profile includes `monster_pursuit`, so cardinal and legacy
-diagonal pursuit experiments cannot be confused in replay analysis.
+The complete rule profile includes `monster_pursuit`, so official A*, cardinal
+BFS, and legacy diagonal BFS experiments cannot be confused in replay analysis.
 
 The schema is intentionally self-contained so a later HTML viewer does not
 need access to an external map file.

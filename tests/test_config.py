@@ -36,6 +36,7 @@ class EnvConfigTests(unittest.TestCase):
             EnvConfig.from_user_config({"env_conf": {"max_step": 1.5}})
 
     def test_parses_and_validates_monster_pursuit_profile(self) -> None:
+        self.assertEqual("official-astar-v1", EnvConfig().monster_pursuit)
         config = EnvConfig.from_user_config(
             {"env_conf": {"monster_pursuit": "legacy-diagonal-v1"}}
         )

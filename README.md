@@ -9,7 +9,7 @@ ChaseGameCore 是一个在洁净室式边界下独立编写、跨平台、可复
 - 128×128 栅格地图和以英雄为中心的 21×21 局部观测；
 - 16 个动作：8 方向移动，以及直线 10 格/斜向 8 格闪现；
 - 闪现冷却、50 步加速 buff、buff 刷新、宝箱和公开计分规则；
-- 第一只怪物即时生成、第二只怪物延时生成、怪物加速和可配置最短路追击；
+- 第一只怪物即时生成、第二只怪物延时生成、怪物加速和可配置 A* 追击；
 - `reset(usr_conf)` / `step(action)` 兼容形状、确定性种子和回放导出；
 - 零必选第三方依赖的 Python API 与 JSON/HTTP 服务；
 - Windows、Linux、macOS、WSL 和 Docker。
@@ -52,7 +52,7 @@ obs = env.reset({
         "talent_cooldown": 100,
         "monster_interval": 300,
         "monster_speedup": 500,
-        "monster_pursuit": "observed-cardinal-v1",
+        "monster_pursuit": "official-astar-v1",
         "max_step": 1000,
     }
 })
@@ -63,11 +63,12 @@ while not (obs["terminated"] or obs["truncated"]):
 env.export_replay("replays/episode.json")
 ```
 
-`observed-cardinal-v1` 是默认的官方行为近似：怪物每个速度单位只走一个
-四邻接基元格。旧的八邻接研究基线可通过
-`monster_pursuit = "legacy-diagonal-v1"` 保留用于消融对照。实机样本支持移动
-拓扑，但不能证明原实现内部使用 BFS；本项目用 BFS 实现同类最短路能力。
-研究依据、统计口径与已知不确定项见
+`official-astar-v1` 是默认的 14.0.1/15.0.1 官方行为近似：四邻接 A*、每回合重规划、
+等长候选随机择优并带防回退/换轴偏好，同时避免两只怪物占据同一格。旧的
+`observed-cardinal-v1`（四邻接 BFS）和 `legacy-diagonal-v1`（八邻接 BFS）
+保留用于复现与消融。结论来自本机官方镜像的只读调用链检查、运行时探针和
+静态分析；项目只实现行为规格，不包含厂商源码、二进制或素材。研究依据与
+已知不确定项见
 [`docs/MONSTER_PURSUIT.md`](docs/MONSTER_PURSUIT.md)。
 
 `map_dir` 是可选项。缺省时使用本项目原创的程序化地图；指定目录后，会只读加载

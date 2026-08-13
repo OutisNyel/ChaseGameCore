@@ -21,6 +21,9 @@ from .maps import GridMap, MapCatalog, Position, nearest_passable
 from .pathfinding import (
     CARDINAL_DIRECTIONS,
     DIRECTIONS,
+    OFFICIAL_CARDINAL_DIRECTIONS,
+    OFFICIAL_FALLBACK_DIRECTIONS,
+    astar_path,
     can_step,
     distance_field,
     next_step_from_field,
@@ -89,6 +92,8 @@ class ChaseGameCore:
         self._events: list[str] = []
         self._replay_frames: list[dict[str, Any]] = []
         self._last_action: int | None = None
+        self._rng: Random | None = None
+        self._monster_speed_boosted = False
 
     def reset(
         self,
@@ -102,6 +107,7 @@ class ChaseGameCore:
         self.config = config
         self.episode_index += 1
         rng = Random(config.seed + self.episode_index * 1_000_003)
+        self._rng = rng
 
         map_id = rng.choice(config.maps) if config.map_random else config.maps[self.episode_index % len(config.maps)]
         self.grid = self.map_catalog.get(map_id)
@@ -115,6 +121,7 @@ class ChaseGameCore:
         self._events = ["reset"]
         self._replay_frames = []
         self._last_action = None
+        self._monster_speed_boosted = False
 
         self.monster_interval = (
             rng.randint(11, 2000) if config.monster_interval == -1 else config.monster_interval
@@ -153,10 +160,22 @@ class ChaseGameCore:
             self.hero.flash_remaining = flash_remaining_before_action - 1
         self.hero_history.append(self.hero.position)
 
-        if self._is_caught():
+        if self.config.monster_pursuit == "official-astar-v1":
+            # The installed 14.0.1/15.0.1 runtime moves existing monsters,
+            # spawns monster two, applies the boost, and checks capture last.
+            self._move_monsters()
+            self._spawn_second_monster_if_due()
+            self._boost_monsters_if_due()
+            if self._is_caught():
+                self.terminated = True
+                self._events.append("caught")
+        elif self._is_caught():
+            # Preserve the original research profiles' ordering so old BFS
+            # experiments remain reproducible.
             self.terminated = True
             self._events.append("caught")
         else:
+            self._boost_monsters_if_due()
             self._spawn_second_monster_if_due()
             if self._is_caught():
                 self.terminated = True
@@ -207,7 +226,7 @@ class ChaseGameCore:
                     "id": monster.monster_id,
                     "x": monster.position[0],
                     "z": monster.position[1],
-                    "speed": self._monster_speed(),
+                    "speed": monster.speed,
                 }
                 for monster in self.monsters
             ],
@@ -476,15 +495,27 @@ class ChaseGameCore:
             position = self._pending_monster_position
         else:
             position = self.hero_history[-11] if len(self.hero_history) >= 11 else self.hero_history[0]
-            excluded = [self.hero.position, *(monster.position for monster in self.monsters)]
-            if position in excluded:
-                position = nearest_passable(self.grid, position, excluded=excluded)
-        self.monsters.append(Monster(15, position, position, spawned_step=self.step_no))
+            occupied = [monster.position for monster in self.monsters]
+            if position in occupied:
+                position = nearest_passable(self.grid, position, excluded=occupied)
+        self.monsters.append(
+            Monster(
+                15,
+                position,
+                position,
+                spawned_step=self.step_no,
+                speed=2 if self._monster_speed_boosted else 1,
+            )
+        )
         self._events.append("monster_spawn:15")
 
     def _move_monsters(self) -> None:
         assert self.hero is not None
         assert self.grid is not None
+        if self.config.monster_pursuit == "official-astar-v1":
+            self._move_monsters_official()
+            return
+
         monster_directions = (
             CARDINAL_DIRECTIONS
             if self.config.monster_pursuit == "observed-cardinal-v1"
@@ -496,9 +527,8 @@ class ChaseGameCore:
             stop_at=(monster.position for monster in self.monsters),
             directions=monster_directions,
         )
-        speed = self._monster_speed()
         for monster in self.monsters:
-            for _ in range(speed):
+            for _ in range(monster.speed):
                 monster.position = next_step_from_field(
                     self.grid,
                     monster.position,
@@ -509,11 +539,177 @@ class ChaseGameCore:
                         self.config.monster_pursuit == "observed-cardinal-v1"
                     ),
                 )
-                if self._positions_touch(monster.position, self.hero.position):
-                    return
+
+    def _move_monsters_official(self) -> None:
+        """Approximate the 14.0.1/15.0.1 per-action A* pursuit state machine."""
+
+        assert self.hero is not None
+        assert self.grid is not None
+        assert self._rng is not None
+
+        target = self.hero.position
+        occupied = {monster.position: monster.monster_id for monster in self.monsters}
+
+        # Remaining cardinal shortest-path costs are equivalent to the
+        # official per-candidate path cost on this uniform GridMap. The initial
+        # route still uses capped A* so disconnected/over-budget searches enter
+        # the observed greedy fallback.
+        remaining_cost = distance_field(
+            self.grid,
+            target,
+            directions=OFFICIAL_CARDINAL_DIRECTIONS,
+        )
+
+        for monster in self.monsters:
+            current = monster.position
+            if current == target:
+                continue
+
+            path = astar_path(
+                self.grid,
+                current,
+                target,
+                directions=OFFICIAL_CARDINAL_DIRECTIONS,
+                max_nodes=10_000,
+            )
+            if path is None or len(path) < 2:
+                self._move_monster_greedy(monster, occupied, target)
+                continue
+
+            path_index = 1
+            steps_moved = 0
+            for _ in range(monster.speed):
+                choice = self._choose_official_shortest_step(
+                    monster,
+                    occupied,
+                    target,
+                    remaining_cost,
+                )
+                if choice is None:
+                    if path_index >= len(path):
+                        break
+                    choice = path[path_index]
+
+                occupied_by = occupied.get(choice)
+                if occupied_by is not None and occupied_by != monster.monster_id:
+                    self._events.append(
+                        f"monster_blocked:{monster.monster_id}:{occupied_by}"
+                    )
+                    break
+
+                previous = monster.position
+                monster.previous_position = previous
+                monster.last_move_axis = self._movement_axis(previous, choice)
+                monster.position = choice
+                occupied.pop(previous, None)
+                occupied[choice] = monster.monster_id
+                path_index += 1
+                steps_moved += 1
+
+            if steps_moved:
+                self._events.append(f"monster_move:{monster.monster_id}:{steps_moved}")
+
+    def _choose_official_shortest_step(
+        self,
+        monster: Monster,
+        occupied: dict[Position, int],
+        target: Position,
+        remaining_cost: list[list[int]],
+    ) -> Position | None:
+        assert self.grid is not None
+        assert self._rng is not None
+
+        best_score: float | None = None
+        best: list[Position] = []
+        for candidate in (
+            (monster.position[0] + dx, monster.position[1] + dz)
+            for dx, dz in OFFICIAL_CARDINAL_DIRECTIONS
+        ):
+            occupied_by = occupied.get(candidate)
+            if not self.grid.is_passable(candidate) or (
+                occupied_by is not None and occupied_by != monster.monster_id
+            ):
+                continue
+            cost = remaining_cost[candidate[1]][candidate[0]]
+            if cost < 0:
+                continue
+
+            score = float(cost)
+            if candidate == monster.previous_position:
+                score += 0.25
+            axis = self._movement_axis(monster.position, candidate)
+            if monster.last_move_axis == axis:
+                score += 0.05
+
+            if best_score is None or score < best_score:
+                best_score = score
+                best = [candidate]
+            elif abs(score - best_score) < 1e-6:
+                best.append(candidate)
+
+        return self._rng.choice(best) if best else None
+
+    def _move_monster_greedy(
+        self,
+        monster: Monster,
+        occupied: dict[Position, int],
+        target: Position,
+    ) -> None:
+        assert self.grid is not None
+        assert self._rng is not None
+
+        best_score: float | None = None
+        best: list[Position] = []
+        for direction in OFFICIAL_FALLBACK_DIRECTIONS:
+            candidate = (
+                monster.position[0] + direction[0],
+                monster.position[1] + direction[1],
+            )
+            occupied_by = occupied.get(candidate)
+            if occupied_by is not None and occupied_by != monster.monster_id:
+                continue
+            if not can_step(self.grid, monster.position, direction):
+                continue
+
+            score = float(
+                max(abs(target[0] - candidate[0]), abs(target[1] - candidate[1]))
+            )
+            if candidate == monster.previous_position:
+                score += 0.25
+            if best_score is None or score < best_score:
+                best_score = score
+                best = [candidate]
+            elif abs(score - best_score) < 1e-6:
+                best.append(candidate)
+
+        if not best:
+            return
+        choice = self._rng.choice(best)
+        previous = monster.position
+        monster.previous_position = previous
+        monster.position = choice
+        occupied.pop(previous, None)
+        occupied[choice] = monster.monster_id
+        self._events.append(f"monster_fallback:{monster.monster_id}")
+
+    @staticmethod
+    def _movement_axis(source: Position, target: Position) -> str:
+        if source[0] != target[0]:
+            return "x"
+        if source[1] != target[1]:
+            return "z"
+        return "none"
+
+    def _boost_monsters_if_due(self) -> None:
+        if self._monster_speed_boosted or self.step_no < self.monster_speedup:
+            return
+        for monster in self.monsters:
+            monster.speed += 1
+        self._monster_speed_boosted = True
+        self._events.append("monster_speed_boost")
 
     def _monster_speed(self) -> int:
-        return 2 if self.step_no >= self.monster_speedup else 1
+        return max((monster.speed for monster in self.monsters), default=1)
 
     def _is_caught(self) -> bool:
         assert self.hero is not None
@@ -616,7 +812,7 @@ class ChaseGameCore:
             "start_pos": self._position(monster.start_position),
             "hero_l2_distance": self._distance_bucket(monster.position),
             "hero_relative_direction": self._relative_direction(monster.position),
-            "speed": self._monster_speed() if exposed else -1,
+            "speed": monster.speed if exposed else -1,
             "monster_interval": self.monster_interval,
             "is_in_view": int(visible),
         }

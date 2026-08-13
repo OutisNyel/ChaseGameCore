@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from collections import deque
+from heapq import heappop, heappush
+from itertools import count
 from typing import Iterable
 
 from .maps import GridMap, Position
@@ -29,6 +31,24 @@ CARDINAL_DIRECTIONS: tuple[Position, ...] = (
     (0, -1),
     (-1, 0),
     (0, 1),
+)
+
+# The official pursuit layer enumerates equal-cost cardinal candidates in this
+# order. Its RNG stream is not reproduced, but retaining the order makes seeded
+# experiments within this implementation stable.
+OFFICIAL_CARDINAL_DIRECTIONS: tuple[Position, ...] = (
+    (1, 0),
+    (-1, 0),
+    (0, 1),
+    (0, -1),
+)
+
+OFFICIAL_FALLBACK_DIRECTIONS: tuple[Position, ...] = (
+    *OFFICIAL_CARDINAL_DIRECTIONS,
+    (1, 1),
+    (1, -1),
+    (-1, 1),
+    (-1, -1),
 )
 
 
@@ -156,3 +176,65 @@ def next_step_from_field(
             abs(position[0] - goal[0]) + abs(position[1] - goal[1]),
         ),
     )
+
+
+def astar_path(
+    grid: GridMap,
+    start: Position,
+    goal: Position,
+    *,
+    directions: Iterable[Position] = OFFICIAL_CARDINAL_DIRECTIONS,
+    max_nodes: int = 10_000,
+) -> list[Position] | None:
+    """Return a shortest grid path using an independently written A* search.
+
+    The installed official 14.0.1/15.0.1 runtimes report a four-neighbor,
+    10,000-node A* configuration. ``GridMap`` has uniform movement costs, so
+    Manhattan distance is an admissible and consistent heuristic here.
+    """
+
+    directions = tuple(directions)
+    if max_nodes < 1:
+        raise ValueError("max_nodes must be positive")
+    if not grid.is_passable(start) or not grid.is_passable(goal):
+        return None
+    if start == goal:
+        return [start]
+
+    def heuristic(position: Position) -> int:
+        return abs(position[0] - goal[0]) + abs(position[1] - goal[1])
+
+    sequence = count()
+    frontier: list[tuple[int, int, int, int, Position]] = []
+    start_h = heuristic(start)
+    heappush(frontier, (start_h, start_h, 0, next(sequence), start))
+    best_cost: dict[Position, int] = {start: 0}
+    predecessor: dict[Position, Position] = {}
+    expanded = 0
+
+    while frontier and expanded < max_nodes:
+        _, _, cost, _, current = heappop(frontier)
+        if cost != best_cost.get(current):
+            continue
+        expanded += 1
+        if current == goal:
+            path = [current]
+            while current != start:
+                current = predecessor[current]
+                path.append(current)
+            path.reverse()
+            return path
+
+        for neighbor in neighbors(grid, current, directions):
+            next_cost = cost + 1
+            if next_cost >= best_cost.get(neighbor, max_nodes + grid.width * grid.height):
+                continue
+            best_cost[neighbor] = next_cost
+            predecessor[neighbor] = current
+            remaining = heuristic(neighbor)
+            heappush(
+                frontier,
+                (next_cost + remaining, remaining, next_cost, next(sequence), neighbor),
+            )
+
+    return None

@@ -40,7 +40,7 @@ class EnvConfig:
     catch_radius: int = 1
     step_score: float = 1.5
     treasure_score: float = 100.0
-    monster_pursuit: str = "observed-cardinal-v1"
+    monster_pursuit: str = "official-astar-v1"
 
     @classmethod
     def from_user_config(
@@ -148,10 +148,14 @@ class EnvConfig:
             raise ConfigError("catch_radius cannot be negative")
         if self.step_score < 0 or self.treasure_score < 0:
             raise ConfigError("score coefficients cannot be negative")
-        if self.monster_pursuit not in ("observed-cardinal-v1", "legacy-diagonal-v1"):
+        if self.monster_pursuit not in (
+            "official-astar-v1",
+            "observed-cardinal-v1",
+            "legacy-diagonal-v1",
+        ):
             raise ConfigError(
-                "monster_pursuit must be 'observed-cardinal-v1' or "
-                "'legacy-diagonal-v1'"
+                "monster_pursuit must be 'official-astar-v1', "
+                "'observed-cardinal-v1', or 'legacy-diagonal-v1'"
             )
         return self
 
