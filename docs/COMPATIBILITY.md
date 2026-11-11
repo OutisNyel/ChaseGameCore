@@ -25,7 +25,7 @@ Not implemented as compatibility promises:
 - vendor container entrypoints, allocation services, monitoring, shared
   memory, ZMQ message framing, or other private framework behavior;
 - official map and spawn-point identity;
-- exact RNG stream, A* heap tie order, weighted-cell cost, or engine collision details;
+- exact RNG stream, A* heap tie order, or engine floating-point details;
 - visual assets, character identity, evaluation services, or platform scoring.
 
 Those omissions are deliberate. Experiments should record the replay rule

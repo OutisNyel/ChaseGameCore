@@ -61,6 +61,25 @@ when another monster already occupies the cell.
 - `legacy-diagonal-v1`: the original deterministic eight-neighbor BFS
   research baseline.
 
+## Cell weights
+
+A read-only probe of the 15.0.1 runtime on all ten official maps found that
+every walkable cell (`type_id=3`) has the same move cost, 0.8, and that
+`pathfinding.get_distance` equals 0.8 times the four-neighbor unit-cost BFS
+distance. Uniform cost does not change which neighbor is shortest, so the
+unit-cost `GridMap` is equivalent for candidate selection. The 0.25/0.05
+tie-break penalties never exceed the 1.6 gap between unequal candidates.
+
+## Engine collision
+
+The official runtime attaches circle collision bodies to the player and
+monsters, with a global switch (`set_entity_collision(enabled=...)`, default
+on). Monsters move through `entity.move_to` onto cell centers, and blocking is
+decided by the Lua grid and occupancy checks. A read-only experiment on map 1
+(20 seeds, same random actions, collision on versus off) produced identical
+player and monster trajectories, including capture timing. Collision is
+therefore not a modeled difference.
+
 ## Confidence boundary
 
 High confidence for the locally installed 14.0.1 and 15.0.1 images: A* rather
@@ -70,7 +89,7 @@ equal-score selection, occupancy handling, fallback shape, spawn/movement
 order, and speed-boost timing.
 
 Approximate rather than identical: Python and Lua/Rust random-number streams,
-the exact heap tie order, weighted cells not represented by `GridMap`, entity
-iteration order, and engine-level floating-point/collision details. This
+the exact heap tie order, entity
+iteration order, and engine-level floating-point details. This
 repository contains no vendor source or binary and does not promise
 frame-for-frame identity.

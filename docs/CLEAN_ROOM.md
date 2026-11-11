@@ -35,14 +35,14 @@ Known research approximations:
   four-neighbor A* pursuit confirmed in the user's local 14.0.1 and 15.0.1
   runtimes. It includes per-turn replanning, anti-backtrack and axis penalties, randomized
   equal-score selection, monster occupancy, and the greedy failure fallback.
-  Python random streams, heap tie order, weighted cells, and engine collision
+  Python random streams, heap tie order, and engine floating-point
   details are not claimed to be identical;
 - `observed-cardinal-v1` preserves the former deterministic four-neighbor BFS
   approximation;
 - `legacy-diagonal-v1` preserves the former deterministic 8-neighbor baseline;
 - the second monster uses the hero position from ten steps earlier;
 - procedural-map spawn selection is an original deterministic choice;
-- any undocumented collision, update-order, or line-of-sight behavior may
+- any undocumented update-order or line-of-sight behavior may
   differ from another implementation.
 
 Read-only reverse engineering informed only the behavioral specification in
