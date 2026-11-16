@@ -397,12 +397,21 @@ class ChaseGameCore:
         rng: Random,
     ) -> Position:
         radius = self.config.vision_radius
-        candidates = [
-            position
-            for position in roads
-            if position not in used
-            and max(abs(position[0] - hero[0]), abs(position[1] - hero[1])) == radius
-        ]
+        # Walk only the square ring at Chebyshev distance ``radius``, in the
+        # same row-major order as ``roads`` so the seeded choice is unchanged.
+        assert self.grid is not None
+        is_passable = self.grid.is_passable
+        hero_x, hero_z = hero
+        candidates = []
+        for z in range(hero_z - radius, hero_z + radius + 1):
+            if abs(z - hero_z) == radius:
+                columns: Iterable[int] = range(hero_x - radius, hero_x + radius + 1)
+            else:
+                columns = (hero_x - radius, hero_x + radius) if radius else (hero_x,)
+            for x in columns:
+                position = (x, z)
+                if is_passable(position) and position not in used:
+                    candidates.append(position)
         if candidates:
             return rng.choice(candidates)
         target = hero[0] + radius, hero[1]

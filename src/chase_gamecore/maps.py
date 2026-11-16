@@ -44,25 +44,33 @@ class GridMap:
         return 0 <= x < self.width and 0 <= z < self.height and self.cells[z][x] == 1
 
     def passable_positions(self) -> tuple[Position, ...]:
-        return tuple(
-            (x, z)
-            for z, row in enumerate(self.cells)
-            for x, value in enumerate(row)
-            if value == 1
-        )
+        positions = self._derived.get("passable_positions")
+        if positions is None:
+            positions = tuple(
+                (x, z)
+                for z, row in enumerate(self.cells)
+                for x, value in enumerate(row)
+                if value == 1
+            )
+            self._derived["passable_positions"] = positions
+        return positions
 
     def local_view(self, center: Position, radius: int) -> list[list[int]]:
         cx, cz = center
         size = radius * 2 + 1
-        view = [[0] * size for _ in range(size)]
-        for row in range(size):
-            z = cz + row - radius
-            if z < 0 or z >= self.height:
-                continue
-            for column in range(size):
-                x = cx + column - radius
-                if 0 <= x < self.width:
-                    view[row][column] = self.cells[z][x]
+        width, height = self.width, self.height
+        left = cx - radius
+        right = left + size
+        # Columns outside the map are padded with walls, like missing rows.
+        pad_left = [0] * min(size, max(0, -left))
+        pad_right = [0] * min(size, max(0, right - width))
+        low, high = max(0, left), max(0, min(width, right))
+        view: list[list[int]] = []
+        for z in range(cz - radius, cz - radius + size):
+            if 0 <= z < height:
+                view.append([*pad_left, *self.cells[z][low:high], *pad_right])
+            else:
+                view.append([0] * size)
         return view
 
     @classmethod
