@@ -365,6 +365,26 @@ class RuleTests(unittest.TestCase):
         )
         self.assertEqual(blocked, full)
 
+    def test_replay_recording_can_be_disabled_without_changing_play(self) -> None:
+        def play(record_replay: bool) -> tuple[list[object], int]:
+            env = ChaseGameCore(
+                EnvConfig(maps=(1,), seed=11, max_step=40),
+                map_catalog=MapCatalog(maps={1: wall_map()}),
+                record_replay=record_replay,
+            )
+            trace: list[object] = [env.reset()]
+            for step in range(40):
+                if trace[-1]["terminated"] or trace[-1]["truncated"]:
+                    break
+                trace.append(env.step(step % 8)[1])
+            return trace, len(env.replay_document()["frames"])
+
+        recorded, recorded_frames = play(True)
+        silent, silent_frames = play(False)
+        self.assertEqual(recorded, silent)
+        self.assertEqual(recorded_frames, len(recorded))
+        self.assertEqual(silent_frames, 0)
+
 
 if __name__ == "__main__":
     unittest.main()

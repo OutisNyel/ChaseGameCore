@@ -70,7 +70,12 @@ class ChaseGameCore:
         map_catalog: MapCatalog | None = None,
         map_dir: str | Path | None = None,
         scenario: Scenario | None = None,
+        record_replay: bool = True,
     ) -> None:
+        # Recording keeps one full state snapshot per step. Throughput-bound
+        # callers that never read ``replay_document()`` can turn it off; the
+        # simulation itself is unaffected.
+        self.record_replay = bool(record_replay)
         self.base_config = (config or EnvConfig()).validate()
         self.map_catalog = map_catalog or MapCatalog(map_dir)
         self.scenario = scenario
@@ -891,6 +896,8 @@ class ChaseGameCore:
         return {"x": int(position[0]), "z": int(position[1])}
 
     def _record_frame(self, *, action: int | None, score_delta: float) -> None:
+        if not self.record_replay:
+            return
         state = self.render_state()
         state["action"] = action
         state["score_delta"] = score_delta

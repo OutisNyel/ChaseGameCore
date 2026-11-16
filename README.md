@@ -63,6 +63,9 @@ while not (obs["terminated"] or obs["truncated"]):
 env.export_replay("replays/episode.json")
 ```
 
+环境默认逐帧记录回放。只追求吞吐、不读取 `replay_document()` 的调用方可以用
+`ChaseGameCore(..., record_replay=False)` 关闭记录；仿真结果不受影响。
+
 `official-astar-v1` 是默认的 14.0.1/15.0.1 官方行为近似：四邻接 A*、每回合重规划、
 等长候选随机择优并带防回退/换轴偏好，同时避免两只怪物占据同一格。旧的
 `observed-cardinal-v1`（四邻接 BFS）和 `legacy-diagonal-v1`（八邻接 BFS）
