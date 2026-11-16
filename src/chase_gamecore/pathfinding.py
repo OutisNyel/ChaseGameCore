@@ -76,6 +76,40 @@ def neighbors(
             yield source[0] + direction[0], source[1] + direction[1]
 
 
+def adjacency(
+    grid: GridMap,
+    directions: Iterable[Position] = DIRECTIONS,
+) -> tuple[tuple[int, ...], ...]:
+    """Return cached flat-index neighbor lists for ``directions``.
+
+    Cell ``(x, z)`` has index ``z * grid.width + x``. Each list preserves the
+    order of ``directions`` and applies the same rule as :func:`can_step`, so
+    searches built on it visit cells in exactly the order :func:`neighbors`
+    would. Maps are immutable, so the table is computed once per map.
+    """
+
+    directions = tuple(directions)
+    cache = grid._derived
+    key = ("adjacency", directions)
+    table = cache.get(key)
+    if table is None:
+        width, height = grid.width, grid.height
+        table = tuple(
+            tuple(
+                (z + dz) * width + x + dx
+                for dx, dz in directions
+                if can_step(grid, (x, z), (dx, dz))
+            )
+            if row[x] == 1
+            else ()
+            for z, row in enumerate(grid.cells)
+            for x in range(width)
+        )
+        # A concurrent duplicate computation is harmless: both are identical.
+        cache[key] = table
+    return table
+
+
 def shortest_next_step(grid: GridMap, start: Position, goal: Position) -> Position:
     if start == goal:
         return start
@@ -119,28 +153,49 @@ def distance_field(
 ) -> list[list[int]]:
     """Return shortest distances to ``goal`` for the selected movement graph."""
 
-    directions = tuple(directions)
-    distance = [[-1] * grid.width for _ in range(grid.height)]
+    width, height = grid.width, grid.height
+    flat = [-1] * (width * height)
+
+    def rows() -> list[list[int]]:
+        return [flat[offset : offset + width] for offset in range(0, width * height, width)]
+
     if not grid.is_passable(goal):
-        return distance
-    distance[goal[1]][goal[0]] = 0
+        return rows()
+    table = adjacency(grid, directions)
+    start = goal[1] * width + goal[0]
+    flat[start] = 0
+    queue = [start]
+    append = queue.append
+
     targets = set(stop_at)
-    limited_search = bool(targets)
+    if not targets:
+        # Hot path: full-map field, one list lookup per edge.
+        for current in queue:
+            next_distance = flat[current] + 1
+            for neighbor in table[current]:
+                if flat[neighbor] < 0:
+                    flat[neighbor] = next_distance
+                    append(neighbor)
+        return rows()
+
     remaining = targets - {goal}
-    if limited_search and not remaining:
-        return distance
-    queue: deque[Position] = deque([goal])
-    while queue:
-        current = queue.popleft()
-        next_distance = distance[current[1]][current[0]] + 1
-        for neighbor in neighbors(grid, current, directions):
-            if distance[neighbor[1]][neighbor[0]] == -1:
-                distance[neighbor[1]][neighbor[0]] = next_distance
-                remaining.discard(neighbor)
-                if limited_search and not remaining:
-                    return distance
-                queue.append(neighbor)
-    return distance
+    if not remaining:
+        return rows()
+    # Targets outside the map can never be reached; they force a full search.
+    pending = {
+        z * width + x if 0 <= x < width and 0 <= z < height else -1
+        for x, z in remaining
+    }
+    for current in queue:
+        next_distance = flat[current] + 1
+        for neighbor in table[current]:
+            if flat[neighbor] < 0:
+                flat[neighbor] = next_distance
+                pending.discard(neighbor)
+                if not pending:
+                    return rows()
+                append(neighbor)
+    return rows()
 
 
 def next_step_from_field(
@@ -201,15 +256,22 @@ def astar_path(
     if start == goal:
         return [start]
 
-    def heuristic(position: Position) -> int:
-        return abs(position[0] - goal[0]) + abs(position[1] - goal[1])
+    width = grid.width
+    table = adjacency(grid, directions)
+    goal_x, goal_z = goal
+    start_index = start[1] * width + start[0]
+    goal_index = goal_z * width + goal_x
+    unreached = max_nodes + width * grid.height
 
     sequence = count()
-    frontier: list[tuple[int, int, int, int, Position]] = []
-    start_h = heuristic(start)
-    heappush(frontier, (start_h, start_h, 0, next(sequence), start))
-    best_cost: dict[Position, int] = {start: 0}
-    predecessor: dict[Position, Position] = {}
+    start_h = abs(start[0] - goal_x) + abs(start[1] - goal_z)
+    # Entries are ordered by (f, h, g, insertion order); the unique insertion
+    # counter means the cell index itself never takes part in comparisons.
+    frontier: list[tuple[int, int, int, int, int]] = [
+        (start_h, start_h, 0, next(sequence), start_index)
+    ]
+    best_cost: dict[int, int] = {start_index: 0}
+    predecessor: dict[int, int] = {}
     expanded = 0
 
     while frontier and expanded < max_nodes:
@@ -217,21 +279,21 @@ def astar_path(
         if cost != best_cost.get(current):
             continue
         expanded += 1
-        if current == goal:
-            path = [current]
-            while current != start:
+        if current == goal_index:
+            indices = [current]
+            while current != start_index:
                 current = predecessor[current]
-                path.append(current)
-            path.reverse()
-            return path
+                indices.append(current)
+            indices.reverse()
+            return [(index % width, index // width) for index in indices]
 
-        for neighbor in neighbors(grid, current, directions):
-            next_cost = cost + 1
-            if next_cost >= best_cost.get(neighbor, max_nodes + grid.width * grid.height):
+        next_cost = cost + 1
+        for neighbor in table[current]:
+            if next_cost >= best_cost.get(neighbor, unreached):
                 continue
             best_cost[neighbor] = next_cost
             predecessor[neighbor] = current
-            remaining = heuristic(neighbor)
+            remaining = abs(neighbor % width - goal_x) + abs(neighbor // width - goal_z)
             heappush(
                 frontier,
                 (next_cost + remaining, remaining, next_cost, next(sequence), neighbor),

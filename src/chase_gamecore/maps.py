@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from random import Random
 from threading import Lock
@@ -17,6 +17,9 @@ class GridMap:
     map_id: int
     cells: tuple[tuple[int, ...], ...]
     source: str = "generated"
+    # Derived, lazily filled lookup tables (for example per-direction-set
+    # adjacency lists). They never affect equality, hashing, or repr.
+    _derived: dict = field(default_factory=dict, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         if not self.cells or any(len(row) != len(self.cells[0]) for row in self.cells):

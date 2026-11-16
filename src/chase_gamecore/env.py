@@ -547,8 +547,26 @@ class ChaseGameCore:
         assert self.grid is not None
         assert self._rng is not None
 
+        if not self.monsters:
+            return
         target = self.hero.position
         occupied = {monster.position: monster.monster_id for monster in self.monsters}
+
+        # A monster only ever reads the cost of passable cells within ``speed``
+        # cardinal steps of where it starts the turn, so the search from the
+        # hero can stop once those cells are resolved. Cells that turn out to
+        # be disconnected still force the full search and keep cost -1.
+        is_passable = self.grid.is_passable
+        needed: set[Position] = set()
+        for monster in self.monsters:
+            reach = monster.speed
+            monster_x, monster_z = monster.position
+            for dx in range(-reach, reach + 1):
+                span = reach - abs(dx)
+                for dz in range(-span, span + 1):
+                    cell = (monster_x + dx, monster_z + dz)
+                    if is_passable(cell):
+                        needed.add(cell)
 
         # Remaining cardinal shortest-path costs are equivalent to the
         # official per-candidate path cost on this uniform GridMap. The initial
@@ -557,6 +575,7 @@ class ChaseGameCore:
         remaining_cost = distance_field(
             self.grid,
             target,
+            stop_at=needed,
             directions=OFFICIAL_CARDINAL_DIRECTIONS,
         )
 

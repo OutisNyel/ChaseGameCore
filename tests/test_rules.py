@@ -346,6 +346,25 @@ class RuleTests(unittest.TestCase):
         self.assertEqual(expected_spawn, env.monsters[1].start_position)
         self.assertEqual(env.monsters[1].start_position, env.monsters[1].position)
 
+    def test_limited_distance_field_matches_full_field_at_targets(self) -> None:
+        grid = wall_map()
+        goal = (64, 64)
+        targets = [(71, 64), (60, 70), (64, 64)]
+        full = distance_field(grid, goal, directions=CARDINAL_DIRECTIONS)
+        limited = distance_field(
+            grid, goal, stop_at=targets, directions=CARDINAL_DIRECTIONS
+        )
+
+        for x, z in targets:
+            self.assertEqual(limited[z][x], full[z][x])
+        # The search stops early instead of flooding the whole map.
+        self.assertEqual(limited[0][0], -1)
+        # An unreachable target keeps the search complete.
+        blocked = distance_field(
+            grid, goal, stop_at=[(70, 64), (-1, 5)], directions=CARDINAL_DIRECTIONS
+        )
+        self.assertEqual(blocked, full)
+
 
 if __name__ == "__main__":
     unittest.main()
